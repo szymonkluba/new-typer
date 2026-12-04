@@ -116,13 +116,12 @@ def _parse_calendar_row(row) -> dict | None:
     venue = venue_el.inner_text().strip() if venue_el else "Unknown"
 
     cat_el = row.query_selector(".g-lg-7.g-sm-6")
+    if not cat_el:
+        return None
+    cat_text = cat_el.inner_text().upper()
+    if "WC" not in cat_text:
+        return None
     category = "WC"
-    if cat_el:
-        cat_text = cat_el.inner_text().upper()
-        for cat in ["WC", "GP", "COC", "QUA"]:
-            if cat in cat_text:
-                category = cat
-                break
 
     has_m = any(l.strip().upper() == "M" for l in lines)
     has_w = any(l.strip().upper() == "W" for l in lines)
@@ -192,18 +191,27 @@ def _discover_races_for_event(page, fis_event_id: int, gender: str = "M") -> lis
         race_type = "team" if "TEAM" in row_upper else "individual"
 
         description = ""
+        race_date = None
         for part in row_text.split("\n"):
             part = part.strip()
             p_lower = part.lower()
             if p_lower.startswith("individual") or p_lower.startswith("team"):
                 description = part
-                break
+            if not race_date and re.match(
+                r"\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)",
+                part,
+            ):
+                try:
+                    race_date = _parse_fis_date(part)
+                except ValueError:
+                    pass
 
         races.append(
             {
                 "fis_race_id": race_id,
                 "type": race_type,
                 "description": description,
+                "date": race_date,
             }
         )
 
@@ -247,11 +255,19 @@ def _create_competitions_for_event(db: Session, page, event: dict):
     )
 
     for race in races:
+        race_date = race.get("date") or event["date"]
+
         existing = db.query(Competition).filter(Competition.fis_race_id == race["fis_race_id"]).first()
         if existing:
+            changed = False
             if existing.type != race["type"]:
                 existing.type = race["type"]
-                logger.info("Updated type for %s to %s", existing.name, race["type"])
+                changed = True
+            if race.get("date") and existing.date != race_date:
+                existing.date = race_date
+                changed = True
+            if changed:
+                logger.info("Updated %s: type=%s date=%s", existing.name, existing.type, existing.date)
             continue
 
         base_name = f"Ski Jumping {event['category']} - {event['venue']}"
@@ -273,14 +289,14 @@ def _create_competitions_for_event(db: Session, page, event: dict):
                 fis_race_id=race["fis_race_id"],
                 name=name,
                 venue=event["venue"],
-                date=event["date"],
+                date=race_date,
                 category=event["category"],
                 type=race["type"],
                 gender=event["gender"],
                 status="upcoming",
             )
             db.add(comp)
-            logger.info("Added competition: %s (%s, %s)", name, event["venue"], event["date"])
+            logger.info("Added competition: %s (%s, %s)", name, event["venue"], race_date)
 
 
 def _parse_fis_date(text: str) -> date:

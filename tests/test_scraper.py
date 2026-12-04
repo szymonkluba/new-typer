@@ -533,6 +533,20 @@ class TestParseCalendarRow:
         row = self._make_row(category_text="COC")
         assert _parse_calendar_row(row) is None
 
+    def test_skips_fc(self):
+        row = self._make_row(category_text="FC\n2xIND")
+        assert _parse_calendar_row(row) is None
+
+    def test_skips_fesa(self):
+        row = self._make_row(category_text="FESA\n4xIND")
+        assert _parse_calendar_row(row) is None
+
+    def test_allows_wc_with_qua(self):
+        row = self._make_row(category_text="WC • QUA\n6xIND")
+        result = _parse_calendar_row(row)
+        assert result is not None
+        assert result["category"] == "WC"
+
     def test_skips_women(self):
         row = self._make_row(gender="W")
         assert _parse_calendar_row(row) is None
@@ -664,6 +678,22 @@ class TestDiscoverRaces:
         races = _discover_races_for_event(page, 63024, gender="M")
         assert len(races) == 1
         assert races[0]["fis_race_id"] == 8002
+
+    def test_extracts_per_race_date(self):
+        link = MagicMock()
+        link.get_attribute.return_value = (
+            "https://www.fis-ski.com/DB/general/results.html?sectorcode=JP&raceid=8010"
+        )
+        link.inner_text.return_value = "D\nP\nC\nC"
+        link.evaluate.return_value = (
+            "D\nP\nC\nC\n12 Dec\n0010\nIndividual Large Hill\nWC\nM\n1st\n15:00"
+        )
+
+        page = MagicMock()
+        page.query_selector_all.return_value = [link]
+
+        races = _discover_races_for_event(page, 63027)
+        assert races[0]["date"] == date(2026, 12, 12)
 
 
 class TestCreateCompetitionsForEvent:
