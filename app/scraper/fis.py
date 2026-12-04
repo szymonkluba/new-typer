@@ -149,7 +149,7 @@ def _parse_calendar_row(row) -> dict | None:
     }
 
 
-def _discover_races_for_event(page, fis_event_id: int) -> list[dict]:
+def _discover_races_for_event(page, fis_event_id: int, gender: str = "M") -> list[dict]:
     """Visit event details page and return all non-qualification races."""
     url = f"{FIS_EVENT_URL}?sectorcode=JP&eventid={fis_event_id}"
     page.goto(url, wait_until="domcontentloaded", timeout=30000)
@@ -167,12 +167,6 @@ def _discover_races_for_event(page, fis_event_id: int) -> list[dict]:
         href = link.get_attribute("href") or ""
         if "raceid=" not in href:
             continue
-        raw_text = link.inner_text().strip()
-        upper_text = raw_text.upper()
-
-        skip_keywords = ("QUALIFICATION", "TRAINING", "TRIAL", "PROLOGUE")
-        if any(kw in upper_text for kw in skip_keywords) or "QUA" in upper_text.split():
-            continue
 
         try:
             race_id = int(href.split("raceid=")[1].split("&")[0])
@@ -183,11 +177,26 @@ def _discover_races_for_event(page, fis_event_id: int) -> list[dict]:
             continue
         seen_race_ids.add(race_id)
 
-        race_type = "team" if "TEAM" in upper_text else "individual"
+        row_text = link.evaluate("el => { let r = el.closest('.table-row'); return r ? r.innerText : ''; }")
+        row_upper = row_text.upper()
 
-        # Filter out single-character status codes (D, P, C, etc.)
-        desc_parts = [l.strip() for l in raw_text.split("\n") if len(l.strip()) > 1]
-        description = " ".join(desc_parts).strip()
+        skip_keywords = ("QUALIFICATION", "TRAINING", "TRIAL", "PROLOGUE")
+        if any(kw in row_upper for kw in skip_keywords):
+            continue
+
+        row_lines = [l.strip().upper() for l in row_text.split("\n")]
+        if gender.upper() not in row_lines:
+            continue
+
+        race_type = "team" if "TEAM" in row_upper else "individual"
+
+        description = ""
+        for part in row_text.split("\n"):
+            part = part.strip()
+            p_lower = part.lower()
+            if p_lower.startswith("individual") or p_lower.startswith("team"):
+                description = part
+                break
 
         races.append(
             {
@@ -206,7 +215,7 @@ def _create_competitions_for_event(db: Session, page, event: dict):
     if not fis_event_id:
         return
 
-    races = _discover_races_for_event(page, fis_event_id)
+    races = _discover_races_for_event(page, fis_event_id, event.get("gender", "M"))
 
     if not races:
         existing = db.query(Competition).filter(Competition.fis_event_id == fis_event_id).first()
@@ -418,15 +427,12 @@ def sync_results_from_fis():
 
         with sync_playwright() as p:
             browser, page = _launch_browser(p)
-            cookie_dismissed = False
 
             for comp in comps:
                 try:
                     if comp.fis_race_id is None:
                         race_id = _resolve_race_id(page, comp)
-                        if not cookie_dismissed:
-                            _dismiss_cookie_consent(page)
-                            cookie_dismissed = True
+                        _dismiss_cookie_consent(page)
                         if race_id:
                             comp.fis_race_id = race_id
                         else:
@@ -434,9 +440,6 @@ def sync_results_from_fis():
                             continue
 
                     _scrape_results(db, comp, page)
-                    if not cookie_dismissed:
-                        _dismiss_cookie_consent(page)
-                        cookie_dismissed = True
                 except Exception:
                     logger.debug("No results yet for %s", comp.name, exc_info=True)
 
@@ -459,21 +462,31 @@ def _resolve_race_id(page, competition: Competition) -> int | None:
         return None
 
     links = page.query_selector_all("a[href*='raceid=']")
+    seen = set()
     for link in links:
         href = link.get_attribute("href") or ""
-        text = link.inner_text().upper()
         if "raceid=" not in href:
             continue
-        if competition.type == "individual" and "TEAM" in text:
-            continue
-        if competition.type == "team" and "TEAM" not in text:
-            continue
-        if "QUALIFICATION" in text or "QUA" in text.split():
-            continue
         try:
-            return int(href.split("raceid=")[1].split("&")[0])
+            race_id = int(href.split("raceid=")[1].split("&")[0])
         except (ValueError, IndexError):
             continue
+        if race_id in seen:
+            continue
+        seen.add(race_id)
+
+        row_text = link.evaluate("el => { let r = el.closest('.table-row'); return r ? r.innerText : ''; }")
+        row_upper = row_text.upper()
+
+        if "QUALIFICATION" in row_upper:
+            continue
+        is_team = "TEAM" in row_upper
+        if competition.type == "individual" and is_team:
+            continue
+        if competition.type == "team" and not is_team:
+            continue
+
+        return race_id
     return None
 
 
@@ -516,6 +529,7 @@ def _parse_result_row(row):
 def _scrape_results(db: Session, competition: Competition, page):
     url = f"{FIS_RESULTS_URL}?sectorcode=JP&raceid={competition.fis_race_id}"
     page.goto(url, wait_until="domcontentloaded", timeout=30000)
+    _dismiss_cookie_consent(page)
 
     try:
         page.wait_for_selector(".table-row", timeout=15000)

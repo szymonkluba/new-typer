@@ -170,12 +170,19 @@ class TestParseResultRow:
 
 
 class TestResolveRaceId:
+    @staticmethod
+    def _race_link(race_id, description):
+        link = MagicMock()
+        link.get_attribute.return_value = (
+            f"https://www.fis-ski.com/DB/general/results.html?sectorcode=JP&raceid={race_id}"
+        )
+        link.inner_text.return_value = "D\nP\nC\nC"
+        link.evaluate.return_value = f"D\nP\nC\nC\n01 Jan\n{description}\nWC\nM\n1st\n15:00"
+        return link
+
     def test_resolves_race_id_from_event_page(self):
         page = MagicMock()
-        link = MagicMock()
-        link.get_attribute.return_value = "https://www.fis-ski.com/DB/general/results.html?sectorcode=JP&raceid=7501"
-        link.inner_text.return_value = "Individual Large Hill"
-        page.query_selector_all.return_value = [link]
+        page.query_selector_all.return_value = [self._race_link(7501, "Individual Large Hill")]
         page.wait_for_selector.return_value = MagicMock()
 
         comp = MagicMock()
@@ -187,19 +194,10 @@ class TestResolveRaceId:
 
     def test_skips_team_events(self):
         page = MagicMock()
-        team_link = MagicMock()
-        team_link.get_attribute.return_value = (
-            "https://www.fis-ski.com/DB/general/results.html?sectorcode=JP&raceid=9999"
-        )
-        team_link.inner_text.return_value = "Team Large Hill"
-
-        indiv_link = MagicMock()
-        indiv_link.get_attribute.return_value = (
-            "https://www.fis-ski.com/DB/general/results.html?sectorcode=JP&raceid=7501"
-        )
-        indiv_link.inner_text.return_value = "Individual Large Hill"
-
-        page.query_selector_all.return_value = [team_link, indiv_link]
+        page.query_selector_all.return_value = [
+            self._race_link(9999, "Team Large Hill"),
+            self._race_link(7501, "Individual Large Hill"),
+        ]
         page.wait_for_selector.return_value = MagicMock()
 
         comp = MagicMock()
@@ -211,19 +209,10 @@ class TestResolveRaceId:
 
     def test_skips_qualification(self):
         page = MagicMock()
-        qual_link = MagicMock()
-        qual_link.get_attribute.return_value = (
-            "https://www.fis-ski.com/DB/general/results.html?sectorcode=JP&raceid=7500"
-        )
-        qual_link.inner_text.return_value = "Individual Large Hill Qualification"
-
-        main_link = MagicMock()
-        main_link.get_attribute.return_value = (
-            "https://www.fis-ski.com/DB/general/results.html?sectorcode=JP&raceid=7501"
-        )
-        main_link.inner_text.return_value = "Individual Large Hill"
-
-        page.query_selector_all.return_value = [qual_link, main_link]
+        page.query_selector_all.return_value = [
+            self._race_link(7500, "Individual Large Hill Qualification"),
+            self._race_link(7501, "Individual Large Hill"),
+        ]
         page.wait_for_selector.return_value = MagicMock()
 
         comp = MagicMock()
@@ -556,12 +545,14 @@ class TestParseCalendarRow:
 
 class TestDiscoverRaces:
     @staticmethod
-    def _race_link(race_id, text):
+    def _race_link(race_id, description, gender="M"):
         link = MagicMock()
         link.get_attribute.return_value = (
             f"https://www.fis-ski.com/DB/general/results.html?sectorcode=JP&raceid={race_id}"
         )
-        link.inner_text.return_value = text
+        link.inner_text.return_value = "D\nP\nC\nC"
+        row_text = f"D\nP\nC\nC\n01 Jan\n0001\n{description}\nWC\n{gender}\n1st\n15:00"
+        link.evaluate.return_value = row_text
         return link
 
     def test_discovers_multiple_races(self):
@@ -630,34 +621,50 @@ class TestDiscoverRaces:
         races = _discover_races_for_event(page, 63024)
         assert races[0]["type"] == "team"
 
-    def test_filters_single_char_status_codes_from_description(self):
+    def test_filters_women_when_gender_m(self):
         page = MagicMock()
         page.query_selector_all.return_value = [
-            self._race_link(8002, "D\nP\nC\nC"),
+            self._race_link(8001, "Individual Large Hill", gender="W"),
+            self._race_link(8002, "Individual Large Hill", gender="M"),
         ]
 
-        races = _discover_races_for_event(page, 63024)
+        races = _discover_races_for_event(page, 63024, gender="M")
         assert len(races) == 1
-        assert races[0]["description"] == ""
+        assert races[0]["fis_race_id"] == 8002
 
-    def test_keeps_meaningful_description_lines(self):
+    def test_description_from_row_text(self):
         page = MagicMock()
         page.query_selector_all.return_value = [
-            self._race_link(8002, "Individual Large Hill\nC\nC"),
+            self._race_link(8002, "Individual Large Hill"),
         ]
 
         races = _discover_races_for_event(page, 63024)
         assert races[0]["description"] == "Individual Large Hill"
 
+    def test_empty_description_when_no_match(self):
+        link = MagicMock()
+        link.get_attribute.return_value = "https://www.fis-ski.com/DB/general/results.html?sectorcode=JP&raceid=8002"
+        link.inner_text.return_value = "D\nP\nC\nC"
+        link.evaluate.return_value = "D\nP\nC\nC\n01 Jan\n0001\nWC\nM\n1st\n15:00"
+
+        page = MagicMock()
+        page.query_selector_all.return_value = [link]
+
+        races = _discover_races_for_event(page, 63024)
+        assert len(races) == 1
+        assert races[0]["description"] == ""
+
 
 class TestCreateCompetitionsForEvent:
     @staticmethod
-    def _race_link(race_id, text):
+    def _race_link(race_id, description, gender="M"):
         link = MagicMock()
         link.get_attribute.return_value = (
             f"https://www.fis-ski.com/DB/general/results.html?sectorcode=JP&raceid={race_id}"
         )
-        link.inner_text.return_value = text
+        link.inner_text.return_value = "D\nP\nC\nC"
+        row_text = f"D\nP\nC\nC\n01 Jan\n0001\n{description}\nWC\n{gender}\n1st\n15:00"
+        link.evaluate.return_value = row_text
         return link
 
     def test_creates_multiple_competitions(self, db, test_engine):
