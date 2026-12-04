@@ -241,18 +241,20 @@ def _create_competitions_for_event(db: Session, page, event: dict):
         if existing:
             continue
 
+        base_name = f"Ski Jumping {event['category']} - {event['venue']}"
+        name = f"{base_name} - {race['description']}" if race["description"] else base_name
+
         upgraded = False
         for i, legacy in enumerate(legacy_comps):
             if legacy.type == race["type"]:
                 legacy.fis_race_id = race["fis_race_id"]
-                legacy.name = f"Ski Jumping {event['category']} - {event['venue']} - {race['description']}"
+                legacy.name = name
                 logger.info("Upgraded competition: %s (race_id=%d)", legacy.name, race["fis_race_id"])
                 legacy_comps.pop(i)
                 upgraded = True
                 break
 
         if not upgraded:
-            name = f"Ski Jumping {event['category']} - {event['venue']} - {race['description']}"
             comp = Competition(
                 fis_event_id=fis_event_id,
                 fis_race_id=race["fis_race_id"],
