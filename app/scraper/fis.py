@@ -385,7 +385,7 @@ def _parse_athlete_row(row):
     except (ValueError, IndexError):
         return None
 
-    cols = row.query_selector_all(".container > div")
+    cols = row.query_selector_all(".g-row.justify-sb > div")
     if len(cols) < 3:
         return None
 
@@ -496,7 +496,7 @@ def _resolve_race_id(page, competition: Competition) -> int | None:
 
 
 def _parse_result_row(row):
-    cols = row.query_selector_all(".container > div")
+    cols = row.query_selector_all(".g-row.justify-sb > div")
     if len(cols) < 5:
         return None
 
@@ -537,7 +537,7 @@ def _scrape_results(db: Session, competition: Competition, page):
     _dismiss_cookie_consent(page)
 
     try:
-        page.wait_for_selector(".table-row", timeout=15000)
+        page.wait_for_selector("#events-info-results .table-row", timeout=15000)
     except Exception:
         return
 
@@ -545,7 +545,7 @@ def _scrape_results(db: Session, competition: Competition, page):
     if existing_results > 0:
         return
 
-    rows = page.query_selector_all(".table-row")
+    rows = page.query_selector_all("#events-info-results .table-row")
 
     fis_codes = []
     parsed_rows = []
