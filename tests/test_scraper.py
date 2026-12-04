@@ -681,13 +681,9 @@ class TestDiscoverRaces:
 
     def test_extracts_per_race_date(self):
         link = MagicMock()
-        link.get_attribute.return_value = (
-            "https://www.fis-ski.com/DB/general/results.html?sectorcode=JP&raceid=8010"
-        )
+        link.get_attribute.return_value = "https://www.fis-ski.com/DB/general/results.html?sectorcode=JP&raceid=8010"
         link.inner_text.return_value = "D\nP\nC\nC"
-        link.evaluate.return_value = (
-            "D\nP\nC\nC\n12 Dec\n0010\nIndividual Large Hill\nWC\nM\n1st\n15:00"
-        )
+        link.evaluate.return_value = "D\nP\nC\nC\n12 Dec\n0010\nIndividual Large Hill\nWC\nM\n1st\n15:00"
 
         page = MagicMock()
         page.query_selector_all.return_value = [link]
