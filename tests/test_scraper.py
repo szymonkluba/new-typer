@@ -654,7 +654,7 @@ class TestDiscoverRaces:
         assert len(races) == 1
         assert races[0]["description"] == ""
 
-    def test_includes_mixed_gender_team_races(self):
+    def test_skips_mixed_gender_races(self):
         page = MagicMock()
         page.query_selector_all.return_value = [
             self._race_link(8001, "Team Large Hill", gender="A"),
@@ -662,9 +662,8 @@ class TestDiscoverRaces:
         ]
 
         races = _discover_races_for_event(page, 63024, gender="M")
-        assert len(races) == 2
-        assert races[0]["type"] == "team"
-        assert races[1]["type"] == "individual"
+        assert len(races) == 1
+        assert races[0]["fis_race_id"] == 8002
 
 
 class TestCreateCompetitionsForEvent:
