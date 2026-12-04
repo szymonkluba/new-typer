@@ -153,6 +153,7 @@ def _discover_races_for_event(page, fis_event_id: int, gender: str = "M") -> lis
     """Visit event details page and return all non-qualification races."""
     url = f"{FIS_EVENT_URL}?sectorcode=JP&eventid={fis_event_id}"
     page.goto(url, wait_until="domcontentloaded", timeout=30000)
+    _dismiss_cookie_consent(page)
 
     try:
         page.wait_for_selector("a[href*='raceid=']", timeout=15000)
@@ -458,6 +459,7 @@ def sync_results_from_fis():
 def _resolve_race_id(page, competition: Competition) -> int | None:
     url = f"{FIS_EVENT_URL}?sectorcode=JP&eventid={competition.fis_event_id}"
     page.goto(url, wait_until="domcontentloaded", timeout=30000)
+    _dismiss_cookie_consent(page)
 
     try:
         page.wait_for_selector("a[href*='raceid=']", timeout=15000)
