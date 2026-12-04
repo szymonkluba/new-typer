@@ -46,6 +46,10 @@ class TestParseFisDate:
         assert result.day == 25
         assert result.year == date.today().year
 
+    def test_no_year_jan_uses_next_year(self):
+        result = _parse_fis_date("01 Jan")
+        assert result == date(date.today().year + 1, 1, 1)
+
     def test_cross_month_range(self):
         result = _parse_fis_date("29 Dec-06 Jan")
         assert result.month == 12

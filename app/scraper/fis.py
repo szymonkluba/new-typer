@@ -320,7 +320,10 @@ def _parse_fis_date(text: str) -> date:
         for fmt in ("%d %b", "%b %d"):
             try:
                 d = datetime.strptime(" ".join(parts[:2]), fmt)
-                return d.replace(year=date.today().year).date()
+                year = date.today().year
+                if d.month < 7:
+                    year += 1
+                return d.replace(year=year).date()
             except ValueError:
                 continue
     raise ValueError(f"Cannot parse date: {text}")
