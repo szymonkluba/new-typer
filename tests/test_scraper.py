@@ -654,6 +654,18 @@ class TestDiscoverRaces:
         assert len(races) == 1
         assert races[0]["description"] == ""
 
+    def test_includes_mixed_gender_team_races(self):
+        page = MagicMock()
+        page.query_selector_all.return_value = [
+            self._race_link(8001, "Team Large Hill", gender="A"),
+            self._race_link(8002, "Individual Large Hill", gender="M"),
+        ]
+
+        races = _discover_races_for_event(page, 63024, gender="M")
+        assert len(races) == 2
+        assert races[0]["type"] == "team"
+        assert races[1]["type"] == "individual"
+
 
 class TestCreateCompetitionsForEvent:
     @staticmethod
@@ -717,6 +729,28 @@ class TestCreateCompetitionsForEvent:
         assert len(comps) == 2
         existing = db.query(Competition).filter(Competition.fis_race_id == 8002).first()
         assert existing.name == "Existing"
+
+    def test_updates_type_on_existing(self, db, make_competition, test_engine):
+        make_competition(fis_event_id=63024, fis_race_id=8002, comp_type="individual", name="Mistyped")
+
+        page = MagicMock()
+        page.query_selector_all.return_value = [
+            self._race_link(8002, "Team Large Hill"),
+        ]
+
+        event = {
+            "fis_event_id": 63024,
+            "venue": "Wisla",
+            "date": date(2027, 1, 15),
+            "category": "WC",
+            "gender": "M",
+        }
+
+        _create_competitions_for_event(db, page, event)
+        db.flush()
+
+        updated = db.query(Competition).filter(Competition.fis_race_id == 8002).first()
+        assert updated.type == "team"
 
     def test_upgrades_legacy_competition(self, db, make_competition, test_engine):
         legacy = make_competition(fis_event_id=63024, fis_race_id=None, comp_type="individual", name="Legacy")

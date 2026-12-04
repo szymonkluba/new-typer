@@ -185,7 +185,7 @@ def _discover_races_for_event(page, fis_event_id: int, gender: str = "M") -> lis
             continue
 
         row_lines = [l.strip().upper() for l in row_text.split("\n")]
-        if gender.upper() not in row_lines:
+        if gender.upper() not in row_lines and "A" not in row_lines:
             continue
 
         race_type = "team" if "TEAM" in row_upper else "individual"
@@ -248,6 +248,9 @@ def _create_competitions_for_event(db: Session, page, event: dict):
     for race in races:
         existing = db.query(Competition).filter(Competition.fis_race_id == race["fis_race_id"]).first()
         if existing:
+            if existing.type != race["type"]:
+                existing.type = race["type"]
+                logger.info("Updated type for %s to %s", existing.name, race["type"])
             continue
 
         base_name = f"Ski Jumping {event['category']} - {event['venue']}"
