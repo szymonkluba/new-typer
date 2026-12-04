@@ -46,6 +46,19 @@ class TestParseFisDate:
         assert result.day == 25
         assert result.year == date.today().year
 
+    def test_cross_month_range(self):
+        result = _parse_fis_date("29 Dec-06 Jan")
+        assert result.month == 12
+        assert result.day == 29
+
+    def test_cross_month_range_with_spaces(self):
+        result = _parse_fis_date("31 Dec - 01 Jan")
+        assert result.month == 12
+        assert result.day == 31
+
+    def test_same_month_range(self):
+        assert _parse_fis_date("20-22 Nov 2024") == date(2024, 11, 20)
+
     def test_leading_trailing_whitespace(self):
         assert _parse_fis_date("  25 Dec 2024  ") == date(2024, 12, 25)
 
@@ -616,6 +629,25 @@ class TestDiscoverRaces:
 
         races = _discover_races_for_event(page, 63024)
         assert races[0]["type"] == "team"
+
+    def test_filters_single_char_status_codes_from_description(self):
+        page = MagicMock()
+        page.query_selector_all.return_value = [
+            self._race_link(8002, "D\nP\nC\nC"),
+        ]
+
+        races = _discover_races_for_event(page, 63024)
+        assert len(races) == 1
+        assert races[0]["description"] == ""
+
+    def test_keeps_meaningful_description_lines(self):
+        page = MagicMock()
+        page.query_selector_all.return_value = [
+            self._race_link(8002, "Individual Large Hill\nC\nC"),
+        ]
+
+        races = _discover_races_for_event(page, 63024)
+        assert races[0]["description"] == "Individual Large Hill"
 
 
 class TestCreateCompetitionsForEvent:

@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import date, datetime
 
 from sqlalchemy.orm import Session
@@ -166,8 +167,8 @@ def _discover_races_for_event(page, fis_event_id: int) -> list[dict]:
         href = link.get_attribute("href") or ""
         if "raceid=" not in href:
             continue
-        text = link.inner_text().strip()
-        upper_text = text.upper()
+        raw_text = link.inner_text().strip()
+        upper_text = raw_text.upper()
 
         skip_keywords = ("QUALIFICATION", "TRAINING", "TRIAL", "PROLOGUE")
         if any(kw in upper_text for kw in skip_keywords) or "QUA" in upper_text.split():
@@ -184,11 +185,15 @@ def _discover_races_for_event(page, fis_event_id: int) -> list[dict]:
 
         race_type = "team" if "TEAM" in upper_text else "individual"
 
+        # Filter out single-character status codes (D, P, C, etc.)
+        desc_parts = [l.strip() for l in raw_text.split("\n") if len(l.strip()) > 1]
+        description = " ".join(desc_parts).strip()
+
         races.append(
             {
                 "fis_race_id": race_id,
                 "type": race_type,
-                "description": text,
+                "description": description,
             }
         )
 
@@ -265,8 +270,12 @@ def _create_competitions_for_event(db: Session, page, event: dict):
 
 def _parse_fis_date(text: str) -> date:
     text = text.strip()
-    # Handle date ranges like "20-22 Nov" — take the first day
-    if "-" in text.split(" ")[0]:
+    # Handle cross-month ranges like "29 Dec-06 Jan" — take the first day+month
+    cross_month = re.match(r"(\d{1,2})\s+(\w{3,})\s*-\s*\d{1,2}\s+\w{3,}", text)
+    if cross_month:
+        text = f"{cross_month.group(1)} {cross_month.group(2)}"
+    # Handle same-month ranges like "20-22 Nov" — take the first day
+    elif "-" in text.split(" ")[0]:
         first_day = text.split("-")[0].strip()
         rest = text.split(" ", 1)[1] if " " in text else ""
         text = f"{first_day} {rest}".strip()
