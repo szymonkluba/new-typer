@@ -1,11 +1,12 @@
 import sys
-from datetime import date
+from datetime import date, time
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from app.models import Athlete, Competition, Result
 from app.scraper.fis import (
+    _competition_likely_finished,
     _create_competitions_for_event,
     _discover_races_for_event,
     _parse_athlete_row,
@@ -107,6 +108,37 @@ def _mock_result_row(rank, fis_code, name, nation, total_points):
         _div("2"),  # r2 rank
         _div(total_points if total_points is not None else ""),
         _div("0.0"),  # diff
+    ]
+
+    row.query_selector_all.return_value = cols
+
+    nation_el = MagicMock()
+    nation_el.inner_text.return_value = nation
+    row.query_selector.return_value = nation_el
+
+    return row
+
+
+def _mock_start_list_row(rank, fis_code, name, nation):
+    """Create a mock row that resembles a start list (no points in any column)."""
+    row = MagicMock()
+    row.get_attribute.return_value = "https://www.fis-ski.com/DB/general/athlete-biography.html?competitorid=99999"
+
+    def _div(text):
+        d = MagicMock()
+        d.inner_text.return_value = str(text) if text is not None else ""
+        return d
+
+    cols = [
+        _div(rank),
+        _div("1"),
+        _div(fis_code),
+        _div(name),
+        _div("1993"),
+        _div(nation),
+        _div(""),
+        _div(""),
+        _div(""),
     ]
 
     row.query_selector_all.return_value = cols
@@ -262,6 +294,28 @@ def _setup_playwright_mocks(mock_rows):
     mock_pw_module.sync_api.sync_playwright = MagicMock(return_value=mock_pw_instance)
 
     return mock_pw_module, mock_page
+
+
+class TestCompetitionLikelyFinished:
+    def test_past_date_returns_true(self):
+        comp = Competition(date=date(2020, 1, 1), start_time=None, status="upcoming")
+        assert _competition_likely_finished(comp) is True
+
+    def test_future_date_returns_false(self):
+        comp = Competition(date=date(2030, 1, 1), start_time=None, status="upcoming")
+        assert _competition_likely_finished(comp) is False
+
+    def test_same_day_no_start_time_returns_false(self):
+        comp = Competition(date=date.today(), start_time=None, status="upcoming")
+        assert _competition_likely_finished(comp) is False
+
+    def test_same_day_start_time_far_future_returns_false(self):
+        comp = Competition(date=date.today(), start_time=time(23, 59), status="upcoming")
+        assert _competition_likely_finished(comp) is False
+
+    def test_same_day_start_time_long_ago_returns_true(self):
+        comp = Competition(date=date.today(), start_time=time(0, 0), status="upcoming")
+        assert _competition_likely_finished(comp) is True
 
 
 class TestSyncResults:
@@ -495,6 +549,39 @@ class TestSyncResults:
         comp = db.query(Competition).filter(Competition.id == comp_id).first()
         assert comp.fis_race_id == 7501
 
+    def test_sync_results_rejects_start_list(self, db, make_competition, test_engine):
+        comp = make_competition(
+            status="upcoming",
+            comp_date=date(2020, 1, 1),
+            fis_event_id=58086,
+            fis_race_id=7501,
+        )
+        comp_id = comp.id
+
+        mock_rows = [
+            _mock_start_list_row(1, 7091, "PREVC Domen", "SLO"),
+            _mock_start_list_row(2, 7092, "KRAFT Stefan", "AUT"),
+        ]
+        mock_pw, _ = _setup_playwright_mocks(mock_rows)
+
+        saved = {k: sys.modules.pop(k) for k in list(sys.modules) if k.startswith("playwright")}
+        wrapped = _NoCloseSession(db)
+        with (
+            patch.dict(
+                sys.modules,
+                {"playwright": mock_pw, "playwright.sync_api": mock_pw.sync_api},
+            ),
+            patch("app.scraper.fis.SessionLocal", return_value=wrapped),
+        ):
+            sync_results_from_fis()
+        sys.modules.update(saved)
+
+        db.expire_all()
+        results = db.query(Result).filter(Result.competition_id == comp_id).all()
+        assert len(results) == 0
+        comp = db.query(Competition).filter(Competition.id == comp_id).first()
+        assert comp.status == "upcoming"
+
 
 # --- sync_competitions_from_fis ---
 
@@ -694,6 +781,30 @@ class TestDiscoverRaces:
 
         races = _discover_races_for_event(page, 63027)
         assert races[0]["date"] == date(2026, 12, 12)
+
+    def test_extracts_start_time(self):
+        link = MagicMock()
+        link.get_attribute.return_value = "https://www.fis-ski.com/DB/general/results.html?sectorcode=JP&raceid=7805"
+        link.inner_text.return_value = "D\nP\nC\nC"
+        link.evaluate.return_value = "D\nP\nC\nC\n05 Dec\n0319\nIndividual Large Hill\nWC\nM\n1st\n16:00"
+
+        page = MagicMock()
+        page.query_selector_all.return_value = [link]
+
+        races = _discover_races_for_event(page, 63026)
+        assert races[0]["start_time"] == time(16, 0)
+
+    def test_start_time_none_when_missing(self):
+        link = MagicMock()
+        link.get_attribute.return_value = "https://www.fis-ski.com/DB/general/results.html?sectorcode=JP&raceid=8002"
+        link.inner_text.return_value = "D\nP\nC\nC"
+        link.evaluate.return_value = "D\nP\nC\nC\n01 Jan\n0001\nIndividual Large Hill\nWC\nM"
+
+        page = MagicMock()
+        page.query_selector_all.return_value = [link]
+
+        races = _discover_races_for_event(page, 63024)
+        assert races[0]["start_time"] is None
 
 
 class TestCreateCompetitionsForEvent:

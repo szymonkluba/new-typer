@@ -1,6 +1,6 @@
 import logging
 import re
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -192,6 +192,8 @@ def _discover_races_for_event(page, fis_event_id: int, gender: str = "M") -> lis
 
         description = ""
         race_date = None
+        start_time = None
+        found_1st = False
         for part in row_text.split("\n"):
             part = part.strip()
             p_lower = part.lower()
@@ -205,6 +207,14 @@ def _discover_races_for_event(page, fis_event_id: int, gender: str = "M") -> lis
                     race_date = _parse_fis_date(part)
                 except ValueError:
                     pass
+            if part == "1st":
+                found_1st = True
+            elif found_1st and not start_time and re.match(r"\d{1,2}:\d{2}$", part):
+                try:
+                    h, m = part.split(":")
+                    start_time = time(int(h), int(m))
+                except ValueError:
+                    pass
 
         races.append(
             {
@@ -212,6 +222,7 @@ def _discover_races_for_event(page, fis_event_id: int, gender: str = "M") -> lis
                 "type": race_type,
                 "description": description,
                 "date": race_date,
+                "start_time": start_time,
             }
         )
 
@@ -266,8 +277,11 @@ def _create_competitions_for_event(db: Session, page, event: dict):
             if race.get("date") and existing.date != race_date:
                 existing.date = race_date
                 changed = True
+            if race.get("start_time") and existing.start_time != race["start_time"]:
+                existing.start_time = race["start_time"]
+                changed = True
             if changed:
-                logger.info("Updated %s: type=%s date=%s", existing.name, existing.type, existing.date)
+                logger.info("Updated %s: type=%s date=%s start=%s", existing.name, existing.type, existing.date, existing.start_time)
             continue
 
         base_name = f"Ski Jumping {event['category']} - {event['venue']}"
@@ -290,6 +304,7 @@ def _create_competitions_for_event(db: Session, page, event: dict):
                 name=name,
                 venue=event["venue"],
                 date=race_date,
+                start_time=race.get("start_time"),
                 category=event["category"],
                 type=race["type"],
                 gender=event["gender"],
@@ -426,6 +441,27 @@ def _parse_athlete_row(row):
     return fis_code, competitor_id, name, nation
 
 
+def _competition_likely_finished(comp: Competition) -> bool:
+    """Return True if the competition has likely finished (safe to scrape results)."""
+    import zoneinfo
+
+    from app.config import TIMEZONE
+
+    tz = zoneinfo.ZoneInfo(TIMEZONE)
+    now = datetime.now(tz)
+    today = now.date()
+
+    if comp.date < today:
+        return True
+    if comp.date > today:
+        return False
+    # Same day: require start_time + 2h to have passed
+    if comp.start_time:
+        finish_estimate = datetime.combine(comp.date, comp.start_time, tzinfo=tz) + timedelta(hours=2)
+        return now >= finish_estimate
+    return False
+
+
 def sync_results_from_fis():
     """Check for results of past-date upcoming competitions."""
     try:
@@ -445,6 +481,7 @@ def sync_results_from_fis():
             )
             .all()
         )
+        comps = [c for c in comps if _competition_likely_finished(c)]
         if not comps:
             return
 
@@ -577,6 +614,11 @@ def _scrape_results(db: Session, competition: Competition, page):
             fis_codes.append(parsed[1])
 
     if not parsed_rows:
+        return
+
+    # Reject start lists: real results have at least one entry with points
+    if not any(pts is not None for _, _, _, _, pts in parsed_rows):
+        logger.debug("Skipping %s: looks like a start list (no points)", competition.name)
         return
 
     athletes_by_code = {}
