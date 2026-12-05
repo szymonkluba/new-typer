@@ -79,7 +79,7 @@ def index(
 ):
     upcoming = (
         db.query(Competition)
-        .filter(Competition.status == "upcoming", Competition.category == "WC", Competition.gender == "M")
+        .filter(Competition.status.in_(["upcoming", "in_progress"]), Competition.category == "WC", Competition.gender == "M")
         .order_by(Competition.date)
         .limit(5)
         .all()

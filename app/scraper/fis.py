@@ -468,8 +468,41 @@ def _competition_likely_finished(comp: Competition) -> bool:
     return False
 
 
+def update_competition_statuses():
+    """Transition upcoming competitions to in_progress once their cutoff time passes."""
+    import zoneinfo
+
+    from app.config import BET_CUTOFF_HOUR, TIMEZONE
+
+    tz = zoneinfo.ZoneInfo(TIMEZONE)
+    now = datetime.now(tz)
+    today = now.date()
+
+    db = SessionLocal()
+    try:
+        comps = (
+            db.query(Competition)
+            .filter(Competition.status == "upcoming", Competition.date <= today)
+            .all()
+        )
+        updated = 0
+        for comp in comps:
+            cutoff_time = comp.start_time if comp.start_time else time(BET_CUTOFF_HOUR)
+            cutoff = datetime.combine(comp.date, cutoff_time, tzinfo=tz)
+            if now >= cutoff:
+                comp.status = "in_progress"
+                updated += 1
+        if updated:
+            db.commit()
+            logger.info("Marked %d competition(s) as in_progress", updated)
+    except Exception:
+        logger.exception("Failed to update competition statuses")
+    finally:
+        db.close()
+
+
 def sync_results_from_fis():
-    """Check for results of past-date upcoming competitions."""
+    """Check for results of past-date upcoming/in_progress competitions."""
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -481,7 +514,7 @@ def sync_results_from_fis():
         comps = (
             db.query(Competition)
             .filter(
-                Competition.status == "upcoming",
+                Competition.status.in_(["upcoming", "in_progress"]),
                 Competition.date <= date.today(),
                 Competition.fis_event_id.isnot(None),
             )
