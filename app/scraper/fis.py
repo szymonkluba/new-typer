@@ -480,11 +480,7 @@ def update_competition_statuses():
 
     db = SessionLocal()
     try:
-        comps = (
-            db.query(Competition)
-            .filter(Competition.status == "upcoming", Competition.date <= today)
-            .all()
-        )
+        comps = db.query(Competition).filter(Competition.status == "upcoming", Competition.date <= today).all()
         updated = 0
         for comp in comps:
             cutoff_time = comp.start_time if comp.start_time else time(BET_CUTOFF_HOUR)
