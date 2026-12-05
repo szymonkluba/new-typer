@@ -102,6 +102,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "results": "Wyniki",
         # Competition statuses
         "status_upcoming": "Nadchodzący",
+        "status_in_progress": "W trakcie",
         "status_completed": "Zakończony",
         "status_cancelled": "Odwołany",
         # My bets
@@ -197,6 +198,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "results": "Results",
         # Competition statuses
         "status_upcoming": "Upcoming",
+        "status_in_progress": "In Progress",
         "status_completed": "Completed",
         "status_cancelled": "Cancelled",
         # My bets

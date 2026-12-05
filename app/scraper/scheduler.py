@@ -4,14 +4,30 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
-from app.config import SCRAPER_ATHLETES_CRON_DAY, SCRAPER_COMPETITIONS_CRON_HOUR, SCRAPER_RESULTS_INTERVAL_HOURS
+from app.config import (
+    SCRAPER_ATHLETES_CRON_DAY,
+    SCRAPER_COMPETITIONS_CRON_HOUR,
+    SCRAPER_RESULTS_INTERVAL_HOURS,
+)
 
 logger = logging.getLogger(__name__)
 scheduler = BackgroundScheduler()
 
 
 def start_scheduler():
-    from app.scraper.fis import sync_athletes_from_fis, sync_competitions_from_fis, sync_results_from_fis
+    from app.scraper.fis import (
+        sync_athletes_from_fis,
+        sync_competitions_from_fis,
+        sync_results_from_fis,
+        update_competition_statuses,
+    )
+
+    scheduler.add_job(
+        update_competition_statuses,
+        trigger=IntervalTrigger(minutes=15),
+        id="update_competition_statuses",
+        replace_existing=True,
+    )
 
     scheduler.add_job(
         sync_competitions_from_fis,
