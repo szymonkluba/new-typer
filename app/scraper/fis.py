@@ -281,7 +281,13 @@ def _create_competitions_for_event(db: Session, page, event: dict):
                 existing.start_time = race["start_time"]
                 changed = True
             if changed:
-                logger.info("Updated %s: type=%s date=%s start=%s", existing.name, existing.type, existing.date, existing.start_time)
+                logger.info(
+                    "Updated %s: type=%s date=%s start=%s",
+                    existing.name,
+                    existing.type,
+                    existing.date,
+                    existing.start_time,
+                )
             continue
 
         base_name = f"Ski Jumping {event['category']} - {event['venue']}"
